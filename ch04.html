@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>CH04 · Command Console</title>
+<style>
+  :root{--cyan:#6ee7ff;--violet:#8b7bff;--pink:#ff7bd5;--mono:ui-monospace,Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;overflow:hidden;color:#eaf0ff;
+    background:radial-gradient(ellipse 80% 60% at 50% 38%, #0b1030 0%, #05060f 55%, #02030a 100%);
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  }
+  #sky{position:fixed;inset:0;z-index:0;display:block;}
+  .vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.6) 100%);}
+  .scanlines{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:.07;mix-blend-mode:overlay;background:repeating-linear-gradient(180deg, rgba(255,255,255,.6) 0 1px, transparent 1px 3px);}
+
+  .hud{position:fixed;z-index:3;pointer-events:none;font:600 11px/1.5 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:rgba(150,180,255,.42);}
+  .hud b{color:rgba(110,231,255,.85);}
+  .hud-tl{top:22px;left:26px;}
+  .hud-tr{top:22px;right:26px;}
+  .hud-bl{bottom:82px;left:26px;}
+
+  .wrap{
+    position:relative;z-index:1;
+    min-height:100vh;min-height:100dvh;
+    display:flex;align-items:center;justify-content:center;
+    padding:70px 16px 88px;
+  }
+
+  .term{
+    width:min(900px,94vw);height:min(600px,68vh);
+    display:flex;flex-direction:column;overflow:hidden;
+    border:1px solid rgba(140,170,255,.24);border-radius:18px;
+    background:rgba(5,8,20,.82);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    box-shadow:0 0 80px rgba(70,100,255,.16), inset 0 0 60px rgba(0,0,0,.35);
+    transition:border-color .6s ease, box-shadow .6s ease;
+  }
+  .term.open{
+    border-color:rgba(255,123,213,.55);
+    box-shadow:0 0 90px rgba(255,123,213,.22), 0 0 40px rgba(110,231,255,.18), inset 0 0 60px rgba(0,0,0,.3);
+  }
+
+  .term-bar{
+    display:flex;align-items:center;gap:8px;height:42px;padding:0 16px;flex:0 0 auto;
+    border-bottom:1px solid rgba(120,150,255,.14);
+    background:rgba(10,15,36,.6);
+  }
+  .term-bar .dot{width:10px;height:10px;border-radius:50%;opacity:.8;}
+  .dot.r{background:#ff6b6b;}
+  .dot.y{background:#ffd166;}
+  .dot.g{background:#59d98c;}
+  .term-bar span{
+    margin-left:10px;font:600 10px/1 var(--mono);letter-spacing:.22em;
+    color:rgba(160,185,255,.55);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+
+  .term-body{
+    flex:1 1 auto;overflow-y:auto;padding:18px 20px 10px;
+    font:500 13px/1.75 var(--mono);white-space:pre-wrap;word-break:break-word;
+    scrollbar-width:thin;scrollbar-color:rgba(120,150,255,.3) transparent;
+  }
+  .term-body::-webkit-scrollbar{width:8px;}
+  .term-body::-webkit-scrollbar-thumb{background:rgba(120,150,255,.26);border-radius:99px;}
+  .term-body::-webkit-scrollbar-track{background:transparent;}
+
+  .ln{margin:0;}
+  .l-sys{color:rgba(150,180,255,.62);}
+  .l-ok{color:var(--cyan);text-shadow:0 0 12px rgba(110,231,255,.3);}
+  .l-me{color:#eaf3ff;}
+  .l-err{color:#ff8fa8;}
+  .l-warn{color:#ffb3d2;}
+  .l-big{
+    font-weight:700;letter-spacing:.08em;
+    color:var(--pink);text-shadow:0 0 16px rgba(255,123,213,.55);
+  }
+
+  .term-input{
+    display:flex;align-items:center;gap:9px;flex:0 0 auto;
+    padding:12px 20px 16px;border-top:1px solid rgba(120,150,255,.14);
+    font:500 14px/1.4 var(--mono);
+  }
+  .term-input .prompt{color:var(--cyan);white-space:nowrap;text-shadow:0 0 10px rgba(110,231,255,.35);}
+  .term-input input{
+    flex:1;min-width:0;background:transparent;border:0;outline:0;
+    color:#eaf3ff;font:inherit;caret-color:var(--cyan);
+  }
+  .term-input input::selection{background:rgba(110,231,255,.28);}
+
+  .nav{
+    position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:6;
+    display:flex;gap:6px;padding:6px;border:1px solid rgba(150,180,255,.22);border-radius:999px;
+    background:rgba(8,12,30,.55);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    font:600 11px/1 var(--mono);letter-spacing:.16em;
+  }
+  .nav a{color:rgba(170,195,255,.62);text-decoration:none;padding:9px 13px;border-radius:999px;transition:.2s;}
+  .nav a:hover{color:#fff;background:rgba(110,231,255,.1);}
+  .nav a.on{color:#061018;background:linear-gradient(100deg,var(--cyan),var(--violet));box-shadow:0 0 18px rgba(110,231,255,.45);}
+
+  .burst{position:fixed;z-index:5;width:6px;height:6px;border-radius:50%;pointer-events:none;}
+
+  @media (max-height:620px){
+    .term{height:min(520px,74vh);}
+    .wrap{padding-top:58px;}
+  }
+  @media (max-width:640px){
+    .hud-bl{display:none;}
+    .hud-tl{left:18px;}
+    .hud-tr{right:18px;}
+    .term{height:min(560px,72vh);}
+    .term-body{padding:14px 14px 8px;font-size:12px;line-height:1.7;}
+    .term-input{padding:10px 14px 14px;font-size:16px;}
+  }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div class="vignette"></div>
+<div class="scanlines"></div>
+
+<div class="hud hud-tl"><b>CH 04</b> // COMMAND CONSOLE</div>
+<div class="hud hud-tr">FRAG <b id="fragCount">0/3</b></div>
+<div class="hud hud-bl">TYPE <b>HELP</b> TO LIST COMMANDS</div>
+
+<main class="wrap">
+  <section class="term" id="term">
+    <header class="term-bar">
+      <i class="dot r"></i><i class="dot y"></i><i class="dot g"></i>
+      <span>aether@beacon: ~ // console</span>
+    </header>
+    <div class="term-body" id="out"></div>
+    <form class="term-input" id="form" autocomplete="off">
+      <span class="prompt">aether@beacon:~$</span>
+      <input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="command">
+    </form>
+  </section>
+</main>
+
+<nav class="nav">
+  <a href="./index.html">CH01</a>
+  <a href="./ch02.html">CH02</a>
+  <a href="./ch03.html">CH03</a>
+  <a href="./ch04.html" class="on">CH04</a>
+</nav>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- shared progress ---------- */
+  const KEY = 'aethercat.progress.v1';
+  const st = { frag1: false, frag2: false, frag3: false, vault: false };
+  try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+  const fragEl = document.getElementById('fragCount');
+  const renderFrag = () => { fragEl.textContent = [st.frag1, st.frag2, st.frag3].filter(Boolean).length + '/3'; };
+  renderFrag();
+
+  /* ---------- terminal ---------- */
+  const out = document.getElementById('out');
+  const term = document.getElementById('term');
+  const form = document.getElementById('form');
+  const cmdInput = document.getElementById('cmd');
+
+  function addLine(text, cls) {
+    const div = document.createElement('div');
+    div.className = 'ln ' + (cls || 'l-me');
+    div.textContent = text === '' ? '\u00A0' : text;
+    out.appendChild(div);
+    out.scrollTop = out.scrollHeight;
+  }
+
+  const WORDS = ['HELLO', 'ORBIT', 'ECHO'];
+  const MAP = { ch01: './index.html', ch02: './ch02.html', ch03: './ch03.html', ch04: './ch04.html' };
+  const got = () => [st.frag1, st.frag2, st.frag3];
+
+  function burst() {
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    const cols = ['#6ee7ff', '#8b7bff', '#ff7bd5', '#ffffff'];
+    for (let i = 0; i < 34; i++) {
+      const p = document.createElement('i');
+      p.className = 'burst';
+      p.style.left = cx + 'px';
+      p.style.top = cy + 'px';
+      const c = cols[i % cols.length];
+      p.style.background = c;
+      p.style.boxShadow = '0 0 10px ' + c;
+      document.body.appendChild(p);
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 80 + Math.random() * 280;
+      p.animate(
+        [
+          { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+          { transform: 'translate(calc(-50% + ' + (Math.cos(ang) * dist).toFixed(1) + 'px), calc(-50% + ' + (Math.sin(ang) * dist).toFixed(1) + 'px)) scale(0)', opacity: 0 }
+        ],
+        { duration: 700 + Math.random() * 600, easing: 'cubic-bezier(.16,.8,.3,1)' }
+      ).onfinish = () => p.remove();
+    }
+  }
+
+  function run(raw) {
+    const line = raw.trim();
+    if (!line) return;
+    const parts = line.split(/\s+/);
+    const c = parts[0].toLowerCase();
+    const args = parts.slice(1);
+
+    switch (c) {
+      case 'help':
+        addLine('COMMANDS', 'l-ok');
+        addLine('  help              list commands');
+        addLine('  status            fragment & vault state');
+        addLine('  scan              list reachable channels');
+        addLine('  open <ch>         jump to ch01 | ch02 | ch03 | ch04');
+        addLine('  unlock <combo>    open the vault with the 3-word combo');
+        addLine('  whoami            current identity');
+        addLine('  ls                list local files');
+        addLine('  clear             wipe the console');
+        break;
+
+      case 'status': {
+        const g = got();
+        addLine('FRAGMENT INDEX', 'l-ok');
+        g.forEach((ok, i) => {
+          const tag = ok ? '[' + WORDS[i] + ']' : '[ ????  ]';
+          const stt = ok ? 'SECURED' : 'LOCKED ';
+          addLine('  FRAG-0' + (i + 1) + '  ' + tag + '  ' + stt, ok ? 'l-ok' : 'l-sys');
+        });
+        addLine('  VAULT       ' + (st.vault ? 'OPEN' : 'SEALED'), st.vault ? 'l-big' : 'l-sys');
+        const n = g.filter(Boolean).length;
+        if (n < 3) addLine('  ' + n + '/3 fragments — recover the rest in CH01 / CH02 / CH03', 'l-sys');
+        else if (!st.vault) addLine('  all fragments secured — unlock <WORD-WORD-WORD>', 'l-warn');
+        break;
+      }
+
+      case 'scan':
+        addLine('CHANNEL MAP', 'l-ok');
+        addLine('  CH01  BEACON     ./index.html   signal beacon');
+        addLine('  CH02  SCANNER    ./ch02.html    lock 3 contacts');
+        addLine('  CH03  TUNER      ./ch03.html    find the carrier');
+        addLine('  CH04  CONSOLE    ./ch04.html    you are here');
+        addLine('  use `open ch02` to jump', 'l-sys');
+        break;
+
+      case 'open': {
+        const t = (args[0] || '').toLowerCase();
+        if (!MAP[t]) { addLine('usage: open <ch01|ch02|ch03|ch04>', 'l-err'); break; }
+        addLine('opening ' + t + ' …', 'l-ok');
+        setTimeout(() => { window.location.href = MAP[t]; }, 480);
+        break;
+      }
+
+      case 'unlock': {
+        const g = got();
+        if (!g.every(Boolean)) {
+          addLine('ACCESS DENIED // FRAGMENTS ' + g.filter(Boolean).length + '/3', 'l-err');
+          addLine('recover the missing fragments first — see `status`', 'l-sys');
+          break;
+        }
+        const combo = args.join(' ').toUpperCase().replace(/[\s_]+/g, '-');
+        if (!combo) { addLine('usage: unlock <WORD-WORD-WORD>  (see `status`)', 'l-err'); break; }
+        const norm = combo.replace(/-/g, '');
+        if (norm === 'HELLOORBITECHO') {
+          st.vault = true;
+          save();
+          term.classList.add('open');
+          addLine('>> ACCESS GRANTED', 'l-ok');
+          addLine('>> VAULT OPENED // CH04 SYNC COMPLETE', 'l-ok');
+          addLine('SECRET : AETHERCAT STANDS AT THE HELM', 'l-big');
+          addLine('ALL CHANNELS SYNCED — HELLO WORLD!', 'l-big');
+          burst();
+        } else {
+          addLine('ACCESS DENIED // COMBO REJECTED', 'l-err');
+        }
+        break;
+      }
+
+      case 'whoami':
+        addLine('guest // observer // no identity stored', 'l-ok');
+        break;
+
+      case 'ls':
+        addLine('avatar.jpg  ch02.html  ch03.html  ch04.html  index.html', 'l-ok');
+        break;
+
+      case 'hello':
+        addLine('HELLO WORLD!', 'l-big');
+        break;
+
+      case 'clear':
+        out.innerHTML = '';
+        break;
+
+      case 'exit':
+        addLine('there is no exit — only more channels.', 'l-warn');
+        break;
+
+      default:
+        addLine('command not found: ' + c + ' — type `help`', 'l-err');
+    }
+  }
+
+  /* ---------- input & history ---------- */
+  const hist = [];
+  let hi = 0;
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = cmdInput.value;
+    cmdInput.value = '';
+    if (v.trim()) { hist.push(v); hi = hist.length; }
+    addLine('aether@beacon:~$ ' + v, 'l-me');
+    run(v);
+  });
+
+  cmdInput.addEventListener('keydown', e => {
+    if (e.key === 'ArrowUp') {
+      if (hi > 0) { hi--; cmdInput.value = hist[hi]; e.preventDefault(); }
+    } else if (e.key === 'ArrowDown') {
+      if (hi < hist.length - 1) { hi++; cmdInput.value = hist[hi]; }
+      else { hi = hist.length; cmdInput.value = ''; }
+      e.preventDefault();
+    }
+  });
+
+  term.addEventListener('click', () => {
+    if (!window.getSelection().toString()) cmdInput.focus();
+  });
+
+  /* ---------- sky background ---------- */
+  const sky = document.getElementById('sky');
+  const kctx = sky.getContext('2d');
+  let stars = [], KW = 0, KH = 0;
+
+  function sizeSky() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    KW = window.innerWidth;
+    KH = window.innerHeight;
+    sky.width = Math.round(KW * dpr);
+    sky.height = Math.round(KH * dpr);
+    sky.style.width = KW + 'px';
+    sky.style.height = KH + 'px';
+    kctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const count = Math.min(280, Math.round(KW * KH / 5000));
+    stars = Array.from({ length: count }, () => ({
+      x: Math.random() * KW, y: Math.random() * KH,
+      r: Math.random() * 1.2 + 0.25, a: Math.random() * 0.5 + 0.2,
+      tw: Math.random() * 2 + 0.6, ph: Math.random() * 6.28
+    }));
+  }
+
+  function drawSky(t) {
+    kctx.clearRect(0, 0, KW, KH);
+    for (const s of stars) {
+      const a = s.a * (0.55 + 0.45 * Math.sin(t / 1000 * s.tw + s.ph));
+      kctx.beginPath();
+      kctx.fillStyle = 'rgba(200,220,255,' + a.toFixed(3) + ')';
+      kctx.arc(s.x, s.y, s.r, 0, 6.283);
+      kctx.fill();
+    }
+    requestAnimationFrame(drawSky);
+  }
+
+  sizeSky();
+  window.addEventListener('resize', sizeSky);
+  requestAnimationFrame(drawSky);
+
+  /* ---------- boot sequence ---------- */
+  const boot = [
+    ['AETHER NET CONSOLE v2.6.4', 'l-ok'],
+    ['uplink established // node: aethercatx', 'l-sys'],
+    ['type `help` to list commands', 'l-sys'],
+    ['', 'l-sys']
+  ];
+
+  let delay = 150;
+  boot.forEach(([text, cls]) => {
+    setTimeout(() => addLine(text, cls), delay);
+    delay += 170;
+  });
+
+  if (st.vault) {
+    setTimeout(() => addLine('VAULT : OPEN // sync complete', 'l-big'), delay + 120);
+  } else {
+    const n = got().filter(Boolean).length;
+    setTimeout(() => addLine('FRAGMENTS ' + n + '/3 recovered — run `status`', 'l-sys'), delay + 120);
+  }
+
+  if (window.matchMedia('(pointer: fine)').matches) {
+    setTimeout(() => cmdInput.focus(), 700);
+  }
+})();
+</script>
+</body>
+</html>

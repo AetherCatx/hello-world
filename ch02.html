@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>CH02 · Contact Scanner</title>
+<style>
+  :root{--cyan:#6ee7ff;--violet:#8b7bff;--pink:#ff7bd5;--mono:ui-monospace,Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;overflow:hidden;background:#02030a;color:#eaf0ff;
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #view{position:fixed;inset:0;z-index:0;display:block;}
+  .vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,.62) 100%);}
+  .scanlines{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:.07;mix-blend-mode:overlay;background:repeating-linear-gradient(180deg, rgba(255,255,255,.6) 0 1px, transparent 1px 3px);}
+
+  .hud{position:fixed;z-index:3;pointer-events:none;font:600 11px/1.5 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:rgba(150,180,255,.42);}
+  .hud b{color:rgba(110,231,255,.85);}
+  .hud-tl{top:22px;left:26px;}
+  .hud-tr{top:22px;right:26px;}
+  .hud-bl{bottom:82px;left:26px;}
+  .hud-br{bottom:82px;right:26px;}
+
+  .head{position:fixed;top:62px;left:0;right:0;z-index:2;text-align:center;pointer-events:none;padding:0 16px;}
+  .head h1{
+    margin:0;font:900 clamp(1.35rem,3.4vw,2.4rem)/1 "Arial Black","Segoe UI Black",Impact,"Microsoft YaHei",sans-serif;
+    letter-spacing:.18em;
+    background:linear-gradient(100deg,#6ee7ff,#8b7bff 45%,#ff7bd5);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 18px rgba(120,140,255,.4));
+  }
+  .head p{margin:10px 0 0;font:600 10px/1.6 var(--mono);letter-spacing:.28em;color:rgba(170,195,255,.62);text-transform:uppercase;}
+  .head p.done{color:var(--pink);text-shadow:0 0 14px rgba(255,123,213,.5);}
+  .head p.warn{color:#ff9db5;}
+
+  .nav{
+    position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:6;
+    display:flex;gap:6px;padding:6px;border:1px solid rgba(150,180,255,.22);border-radius:999px;
+    background:rgba(8,12,30,.55);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    font:600 11px/1 var(--mono);letter-spacing:.16em;
+  }
+  .nav a{color:rgba(170,195,255,.62);text-decoration:none;padding:9px 13px;border-radius:999px;transition:.2s;}
+  .nav a:hover{color:#fff;background:rgba(110,231,255,.1);}
+  .nav a.on{color:#061018;background:linear-gradient(100deg,var(--cyan),var(--violet));box-shadow:0 0 18px rgba(110,231,255,.45);}
+
+  .toast{
+    position:fixed;left:50%;bottom:86px;transform:translate(-50%,10px);z-index:7;pointer-events:none;
+    padding:10px 16px;border-radius:999px;border:1px solid rgba(110,231,255,.35);
+    background:rgba(8,12,30,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    font:600 11px/1 var(--mono);letter-spacing:.18em;color:var(--cyan);
+    opacity:0;transition:.35s;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0);}
+
+  @media (max-width:640px){
+    .hud-br{display:none;}
+    .hud-bl{bottom:82px;left:18px;font-size:10px;}
+    .hud-tl{left:18px;}
+    .hud-tr{right:18px;}
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="vignette"></div>
+<div class="scanlines"></div>
+
+<div class="hud hud-tl"><b>CH 02</b> // CONTACT SCANNER</div>
+<div class="hud hud-tr">FRAG <b id="fragCount">0/3</b></div>
+<div class="hud hud-bl">TAP A CONTACT TO LOCK</div>
+<div class="hud hud-br">SECTOR 7G</div>
+
+<header class="head">
+  <h1>CONTACT SCANNER</h1>
+  <p id="status">SCANNING · 0/3 CONTACTS LOCKED</p>
+</header>
+
+<nav class="nav">
+  <a href="./index.html">CH01</a>
+  <a href="./ch02.html" class="on">CH02</a>
+  <a href="./ch03.html">CH03</a>
+  <a href="./ch04.html">CH04</a>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- shared progress ---------- */
+  const KEY = 'aethercat.progress.v1';
+  const st = { frag1: false, frag2: false, frag3: false, vault: false };
+  try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+  const fragEl = document.getElementById('fragCount');
+  const renderFrag = () => { fragEl.textContent = [st.frag1, st.frag2, st.frag3].filter(Boolean).length + '/3'; };
+  renderFrag();
+
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 3400);
+  }
+
+  const statusEl = document.getElementById('status');
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = cls || '';
+  }
+
+  /* ---------- canvas ---------- */
+  const cv = document.getElementById('view');
+  const ctx = cv.getContext('2d');
+  let W = 0, H = 0, cx = 0, cy = 0, R = 0;
+  let stars = [], fx = [];
+
+  const avatar = new Image();
+  avatar.src = './avatar.jpg';
+
+  const seeds = [
+    { r: 0.46, a: 0.35, w: 0.045, good: true },
+    { r: 0.72, a: 1.25, w: -0.030, good: false },
+    { r: 0.62, a: 2.30, w: 0.040, good: true },
+    { r: 0.84, a: 3.35, w: -0.025, good: false },
+    { r: 0.52, a: 4.40, w: 0.050, good: true },
+    { r: 0.78, a: 5.35, w: -0.040, good: false }
+  ];
+
+  let blips = [];
+  let lockedCount = 0;
+  let complete = !!st.frag2;
+
+  function initBlips() {
+    if (complete) {
+      blips = seeds.filter(s => s.good).map(s => ({ r: s.r, a: s.a, w: s.w, good: true, locked: true, dead: false, ph: Math.random() * 6.28, sx: 0, sy: 0 }));
+      lockedCount = blips.length;
+    } else {
+      blips = seeds.map(s => ({ r: s.r, a: s.a, w: s.w, good: s.good, locked: false, dead: false, ph: Math.random() * 6.28, sx: 0, sy: 0 }));
+      lockedCount = 0;
+    }
+  }
+
+  function layout() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H * 0.56;
+    R = Math.min(W * 0.38, H * 0.33);
+    const count = Math.min(300, Math.round(W * H / 4500));
+    stars = Array.from({ length: count }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      r: Math.random() * 1.2 + 0.25, a: Math.random() * 0.55 + 0.2,
+      tw: Math.random() * 2 + 0.6, ph: Math.random() * 6.28,
+      c: Math.random() < 0.2 ? '190,225,255' : (Math.random() < 0.4 ? '190,170,255' : '255,255,255')
+    }));
+  }
+
+  window.addEventListener('resize', layout);
+
+  function drawStars(t) {
+    for (const s of stars) {
+      const a = s.a * (0.55 + 0.45 * Math.sin(t / 1000 * s.tw + s.ph));
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(' + s.c + ',' + a.toFixed(3) + ')';
+      ctx.arc(s.x, s.y, s.r, 0, 6.283);
+      ctx.fill();
+    }
+  }
+
+  function drawRadar(t) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // dish background
+    const bg = ctx.createRadialGradient(0, 0, R * 0.08, 0, 0, R);
+    bg.addColorStop(0, 'rgba(18,30,72,.62)');
+    bg.addColorStop(1, 'rgba(5,8,22,.82)');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, 6.283);
+    ctx.fill();
+
+    // rings + cross
+    ctx.strokeStyle = 'rgba(120,170,255,.16)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 4; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, R * i / 4, 0, 6.283);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-R, 0); ctx.lineTo(R, 0);
+    ctx.moveTo(0, -R); ctx.lineTo(0, R);
+    ctx.stroke();
+
+    // outer ring glow
+    ctx.strokeStyle = 'rgba(110,231,255,.5)';
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = 'rgba(110,231,255,.85)';
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, 6.283);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // sweep wedge (fading trail)
+    const sweep = (t / 1000) * 1.05 % 6.283;
+    const trail = 34;
+    for (let k = 0; k < trail; k++) {
+      const a = sweep - k * 0.028;
+      const alpha = (1 - k / trail) * 0.26;
+      ctx.strokeStyle = 'rgba(110,231,255,' + alpha.toFixed(3) + ')';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * R, Math.sin(a) * R);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(190,245,255,.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(sweep) * R, Math.sin(sweep) * R);
+    ctx.stroke();
+
+    // blips
+    for (const b of blips) {
+      if (b.dead) continue;
+      const ang = b.a + (t / 1000) * b.w;
+      const bx = Math.cos(ang) * b.r * R;
+      const by = Math.sin(ang) * b.r * R;
+      b.sx = cx + bx;
+      b.sy = cy + by;
+
+      const pulse = 0.6 + 0.4 * Math.sin(t / 1000 * 3 + b.ph);
+      const rad = b.locked ? 10 : 4 + pulse * 2.2;
+      const col = b.locked ? '255,123,213' : '110,231,255';
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(' + col + ',.95)';
+      ctx.shadowBlur = b.locked ? 22 : 14;
+      ctx.fillStyle = 'rgba(' + col + ',' + (b.locked ? 0.95 : (0.55 + pulse * 0.4)).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(bx, by, rad, 0, 6.283);
+      ctx.fill();
+      ctx.restore();
+
+      if (b.locked) {
+        ctx.strokeStyle = 'rgba(255,123,213,' + (0.35 + pulse * 0.3).toFixed(2) + ')';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(bx, by, 16 + pulse * 3, 0, 6.283);
+        ctx.stroke();
+      }
+    }
+
+    // center avatar
+    const ar = R * 0.2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, ar, 0, 6.283);
+    ctx.clip();
+    if (avatar.complete && avatar.naturalWidth) {
+      ctx.drawImage(avatar, -ar, -ar, ar * 2, ar * 2);
+    } else {
+      ctx.fillStyle = 'rgba(110,231,255,.18)';
+      ctx.fillRect(-ar, -ar, ar * 2, ar * 2);
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(110,231,255,.8)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = 'rgba(110,231,255,.9)';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, ar, 0, 6.283);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // bursts / fx
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i];
+      f.t += 1;
+      const k = f.t / f.max;
+      if (k >= 1) { fx.splice(i, 1); continue; }
+      ctx.strokeStyle = 'rgba(' + f.rgb + ',' + (1 - k).toFixed(2) + ')';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(f.x - cx, f.y - cy, 6 + k * 34, 0, 6.283);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function frame(t) {
+    ctx.clearRect(0, 0, W, H);
+    drawStars(t);
+    drawRadar(t);
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- interactions ---------- */
+  function done() {
+    complete = true;
+    st.frag2 = true;
+    save();
+    renderFrag();
+    setStatus('CH02 COMPLETE // FRAGMENT 02 SECURED · ORBIT', 'done');
+    toast('FRAGMENT 02 RECOVERED · ORBIT');
+  }
+
+  function updateCountStatus() {
+    setStatus('SCANNING · ' + lockedCount + '/3 CONTACTS LOCKED');
+  }
+
+  let revertTimer = null;
+  window.addEventListener('pointerdown', e => {
+    if (complete) return;
+    const x = e.clientX, y = e.clientY;
+    let hit = null;
+    for (const b of blips) {
+      if (b.dead || b.locked) continue;
+      const d = Math.hypot(x - b.sx, y - b.sy);
+      if (d <= 26) { hit = b; break; }
+    }
+    if (!hit) return;
+
+    if (hit.good) {
+      hit.locked = true;
+      lockedCount++;
+      fx.push({ x: hit.sx, y: hit.sy, t: 0, max: 34, rgb: '110,231,255' });
+      if (lockedCount >= 3) {
+        done();
+      } else {
+        updateCountStatus();
+      }
+    } else {
+      hit.dead = true;
+      fx.push({ x: hit.sx, y: hit.sy, t: 0, max: 28, rgb: '255,123,213' });
+      setStatus('ECHO // NO DATA', 'warn');
+      clearTimeout(revertTimer);
+      revertTimer = setTimeout(updateCountStatus, 1400);
+    }
+  });
+
+  /* ---------- boot ---------- */
+  layout();
+  initBlips();
+  if (complete) {
+    setStatus('CH02 COMPLETE // FRAGMENT 02 SECURED · ORBIT', 'done');
+  } else {
+    updateCountStatus();
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
